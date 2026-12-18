@@ -147,18 +147,24 @@
             </a>
             {% endif %}
 
-            <!-- Cancelar: Dono (cancel_own) ou Global (cancel_all) -->
-            {% if reservation.status == 'approved' and not is_past %}
+            <!-- Cancelar: Dono (cancel_own) ou Global (cancel_all) — aprovada
+                 ou pendente (a rota já permitia cancelar pendentes próprias);
+                 passadas são histórico. Pendente não "libera a sala" — o aviso
+                 difere. -->
+            {% if reservation.status in ('approved', 'pending') and not is_past %}
                 {% if current_user.has_permission('reservation:cancel_all') or (current_user.has_permission('reservation:cancel_own') and reservation.user_id == current_user.id) %}
-                <form method="POST" action="{{ url_for('reservations.cancel', reservation_id=reservation.id) }}" onsubmit="return confirm('Cancelar esta reserva? A sala ficará livre.');">
+                <form method="POST" action="{{ url_for('reservations.cancel', reservation_id=reservation.id) }}"
+                      onsubmit="return confirm('{{ 'Cancelar esta reserva? A sala ficará livre.' if reservation.status == 'approved' else 'Cancelar esta reserva pendente? Ela deixará de aguardar aprovação.' }}');">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button class="btn btn-outline-warning"><i class="bi bi-x-circle me-1"></i> Cancelar Reserva</button>
                 </form>
                 {% endif %}
             {% endif %}
 
-            <!-- Editar e Excluir: Apenas Admin (edit_all, delete_all) -->
-            {% if current_user.has_permission('reservation:edit_all') and reservation.status == 'approved' and not is_past %}
+            <!-- Editar: dono OU edit_all (a rota já permite o dono) —
+                 aprovada ou pendente; passadas são histórico. Excluir: só admin. -->
+            {% if (current_user.has_permission('reservation:edit_all') or reservation.user_id == current_user.id)
+                  and reservation.status in ('approved', 'pending') and not is_past %}
             <a href="{{ url_for('reservations.edit', reservation_id=reservation.id) }}" class="btn btn-outline-primary">
                 <i class="bi bi-pencil me-1"></i> Editar
             </a>
@@ -171,10 +177,28 @@
             </form>
             {% endif %}
 
-            <!-- Aprovar: Apenas quem tem approve -->
+            <!-- Aprovar: Apenas quem tem approve. Com docente já aprovado
+                 sobreposto, avisa e pede confirmação — a rota só aceita a
+                 sobreposição com a flag que esta confirmação envia. -->
             {% if current_user.has_permission('reservation:approve') and reservation.status == 'pending' %}
-            <form method="POST" action="{{ url_for('reservations.approve', reservation_id=reservation.id) }}">
+            {% if conflito_docente_aprovado %}
+            <div class="alert alert-warning border border-warning-subtle d-flex align-items-center w-100 mb-2" role="alert">
+                <i class="bi bi-exclamation-triangle-fill me-3 fs-5"></i>
+                <div>
+                    O docente <strong>{{ reservation.teacher.full_name if reservation.teacher else 'N/A' }}</strong>
+                    já possui a reserva aprovada <strong>"{{ conflito_docente_aprovado.title }}"</strong>
+                    ({{ conflito_docente_aprovado.start_time.strftime('%H:%M') }} -
+                    {{ conflito_docente_aprovado.end_time.strftime('%H:%M') }}) sobreposta nesta janela.
+                    Aprovar exige confirmação.
+                </div>
+            </div>
+            {% endif %}
+            <form method="POST" action="{{ url_for('reservations.approve', reservation_id=reservation.id) }}"
+                  {% if conflito_docente_aprovado %}onsubmit="return confirm('O docente já possui reserva aprovada sobreposta nesta janela. Aprovar mesmo assim?');"{% endif %}>
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% if conflito_docente_aprovado %}
+                <input type="hidden" name="confirmar_conflito_docente" value="1">
+                {% endif %}
                 <button class="btn btn-success"><i class="bi bi-check-circle me-1"></i> Aprovar Reserva</button>
             </form>
             {% endif %}

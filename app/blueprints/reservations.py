@@ -161,6 +161,14 @@ def _get_reservation_scoped(reservation_id):
         abort(404)
     return reservation
 
+
+def _id_opcional(valor):
+    """Id opcional de SelectField dos formulários de reserva: 0 (placeholder
+    '-- Nenhum --') e None (campo omitido no POST — requisição malformada,
+    cliente antigo) viram None para o banco. A comparação crua `> 0` estourava
+    TypeError com None (500) — os campos são Optional() na validação."""
+    return valor or None
+
 # Helper functions check_conflict, check_teacher_conflict,
 # check_schedule_restrictions e slot_locks foram movidas para
 # app/services/scheduling.py — ponto único de validação e gravação atômica
@@ -268,7 +276,7 @@ def create():
         # gravam a mesma janela nem dobram o docente (a segunda reexecuta as
         # checagens após o commit da primeira). Ordem única: sala, depois
         # docente.
-        teacher_id = form.teacher.data if form.teacher.data > 0 else None
+        teacher_id = _id_opcional(form.teacher.data)
         stack = ExitStack()
 
         def _abortar(mensagem):
@@ -321,8 +329,8 @@ def create():
 
             reservation = Reservation(
                 user_id=current_user.id, classroom_id=classroom_id,
-                course_id=form.course.data if form.course.data > 0 else None,
-                subject_id=form.subject.data if form.subject.data > 0 else None,
+                course_id=_id_opcional(form.course.data),
+                subject_id=_id_opcional(form.subject.data),
                 teacher_id=teacher_id, title=_titulo_reserva(form),
                 description=(form.description.data or '').strip() or None,
                 date=form.date.data,
@@ -546,8 +554,19 @@ def detail(reservation_id):
     # (reserva passada) nem para reserva cancelada.
     can_share = (reservation.status != 'cancelled'
                  and reservation.date >= date.today())
+    # Pendente com docente já aprovado sobreposto: quem aprova precisa saber
+    # ANTES do clique — o botão Aprovar avisa e pede confirmação (o approve
+    # só aceita a sobreposição com a confirmação que esse aviso envia).
+    conflito_docente_aprovado = None
+    if (reservation.status == 'pending' and reservation.teacher_id
+            and current_user.has_permission('reservation:approve')):
+        conflito_docente_aprovado = check_teacher_conflict(
+            reservation.teacher_id, reservation.date,
+            reservation.start_time, reservation.end_time,
+            exclude_id=reservation.id, somente_aprovadas=True)
     return render_template('reservations/detail.html', reservation=reservation,
                            series_count=series_count, can_share=can_share,
+                           conflito_docente_aprovado=conflito_docente_aprovado,
                            share_texts=build_reservation_share_texts(reservation))
 
 # As notificações são configuradas na própria reserva (seção Notificações do
@@ -603,7 +622,7 @@ def edit(reservation_id):
         # terceiros continuam na lista), mas qualquer troca de docente só pode
         # apontar para o próprio criador.
         if current_user.has_explicit_permission('reservation:create_pending'):
-            novo_professor = form.teacher.data if form.teacher.data > 0 else None
+            novo_professor = _id_opcional(form.teacher.data)
             if novo_professor != reservation.teacher_id \
                     and novo_professor != current_user.id:
                 flash('No fluxo de professor, a designação só pode apontar '
@@ -621,7 +640,7 @@ def edit(reservation_id):
         # docente é do NOVO docente do formulário, que é o que a revalidação
         # abaixo confere): revalida restrições e conflitos já enxergando o
         # estado consolidado (edit + approve concorrentes).
-        teacher_id_novo = form.teacher.data if form.teacher.data > 0 else None
+        teacher_id_novo = _id_opcional(form.teacher.data)
         # Sala ORIGEM entra nas travas junto com a DESTINO (chaves originais
         # capturadas antes de qualquer trava): duas edições que trocam duas
         # reservas aprovadas de sala no mesmo dia formavam ciclo no FOR
@@ -690,7 +709,7 @@ def edit(reservation_id):
             # restauraria por cima da troca (a regra vale para o docente
             # ATUAL). (CodeRabbit #243)
             if current_user.has_explicit_permission('reservation:create_pending'):
-                novo_professor = form.teacher.data if form.teacher.data > 0 else None
+                novo_professor = _id_opcional(form.teacher.data)
                 if novo_professor != reservation.teacher_id \
                         and novo_professor != current_user.id:
                     return _abortar('No fluxo de professor, a designação só pode '
@@ -713,9 +732,9 @@ def edit(reservation_id):
             novos_dados = {
                 'classroom_id': classroom_id,
                 'unity_id': classroom.unity_id,
-                'course_id': form.course.data if form.course.data > 0 else None,
-                'subject_id': form.subject.data if form.subject.data > 0 else None,
-                'teacher_id': form.teacher.data if form.teacher.data > 0 else None,
+                'course_id': _id_opcional(form.course.data),
+                'subject_id': _id_opcional(form.subject.data),
+                'teacher_id': _id_opcional(form.teacher.data),
                 'title': _titulo_reserva(form),
                 'description': (form.description.data or '').strip() or None,
                 'date': form.date.data,
@@ -873,6 +892,9 @@ def approve(reservation_id):
                      or reservation.teacher_id == current_user.id)
         if not (current_user.has_permission('reservation:read_own') and vinculado):
             abort(403)
+    # Sobreposição de docente confirmada manualmente neste approve (None =
+    # aprovação sem sobreposição — ou sem docente).
+    sobreposicao_docente_confirmada = None
     if reservation.status == 'pending':
         # As chaves de lock vêm do LOAD da reserva (antes do lock) — uma
         # edição concorrente pode ter trocado docente/sala/data entre o load
@@ -945,6 +967,14 @@ def approve(reservation_id):
             # sobreposta (outra sala — o slot lock não cruzava). Somente
             # aprovadas: duas pendências sobrepostas do docente se bloqueariam
             # para sempre se contassem pendentes.
+            #
+            # Sobreposição de DOCENTE é decisão do gestor — é por isso que a
+            # reserva nasce PENDENTE "para avaliação do administrador" (seção
+            # 6.2 do manual): o approve exige a confirmação explícita enviada
+            # pelo botão Aprovar (confirm() no detalhe) e, com ela, aprova.
+            # Sem a confirmação a pendência permanece — POST direto não aprova
+            # sobreposição sem que o gestor a assuma. Já a SALA é inegociável:
+            # sobreposta aprovada bloqueia sempre (gate acima).
             conflito_docente = None
             if reservation.teacher_id:
                 conflito_docente = check_teacher_conflict(
@@ -952,11 +982,15 @@ def approve(reservation_id):
                     reservation.start_time, reservation.end_time,
                     exclude_id=reservation.id, somente_aprovadas=True)
             if conflito_docente:
-                return _abortar(
-                    f'Não é possível aprovar: o docente já possui a reserva aprovada '
-                    f'"{conflito_docente.title}" ({conflito_docente.start_time.strftime("%H:%M")} - '
-                    f'{conflito_docente.end_time.strftime("%H:%M")}) sobreposta nesta janela. '
-                    f'A reserva permanece PENDENTE.', 'danger')
+                if request.form.get('confirmar_conflito_docente') != '1':
+                    return _abortar(
+                        f'Não é possível aprovar sem confirmação: o docente já possui a reserva '
+                        f'aprovada "{conflito_docente.title}" '
+                        f'({conflito_docente.start_time.strftime("%H:%M")} - '
+                        f'{conflito_docente.end_time.strftime("%H:%M")}) sobreposta nesta janela. '
+                        f'Para aprovar mesmo assim, confirme no aviso exibido ao clicar em '
+                        f'Aprovar Reserva. A reserva permanece PENDENTE.', 'warning')
+                sobreposicao_docente_confirmada = conflito_docente
             # Flip atômico (compare-and-set): o UPDATE só toca a linha se
             # status e campos de conflito — INCLUSIVE horários — continuarem
             # EXATAMENTE os valores travados. No PostgreSQL o row lock já
@@ -985,7 +1019,12 @@ def approve(reservation_id):
             # O criador fica sabendo da aprovação (a menos que tenha sido ele mesmo).
             notificar_mudanca_status(reservation, 'pending', ator_id=current_user.id)
             db.session.commit()
-        flash('Reserva aprovada.', 'success')
+        if sobreposicao_docente_confirmada is not None:
+            flash('Reserva aprovada. A sobreposição de docente com '
+                  f'"{sobreposicao_docente_confirmada.title}" foi confirmada manualmente.',
+                  'success')
+        else:
+            flash('Reserva aprovada.', 'success')
     return redirect(url_for('reservations.detail', reservation_id=reservation.id))
 
 # Warning page for pending teacher conflicts

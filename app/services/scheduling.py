@@ -140,7 +140,9 @@ def check_teacher_conflict(teacher_id, reservation_date, start_time, end_time,
     REVALIDAÇÃO na aprovação passa somente_aprovadas=True: contar pendentes
     bloquearia para sempre duas pendências sobrepostas do mesmo docente
     (cada aprovação esperaria a outra), então o gate espelha a conferência
-    de sala, que também olha só aprovadas.
+    de sala, que também olha só aprovadas. Na aprovação o retorno não é mais
+    bloqueio categórico: sobreposição de docente é decisão do gestor — sem a
+    confirmação explícita do POST a pendência permanece; com ela, aprova.
     """
     status = ['approved'] if somente_aprovadas else ['approved', 'pending']
     query = Reservation.query.filter(
