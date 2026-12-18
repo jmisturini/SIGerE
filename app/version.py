@@ -10,12 +10,49 @@ topo de RELEASES — a tela /changelog (main.changelog) e o rodapé exibem estes
 dados automaticamente.
 """
 
-APP_VERSION = '1.44.0'
+APP_VERSION = '1.44.1'
 
 # Histórico de versões, do mais novo para o mais antigo. Cada release tem
 # versão, data (AAAA-MM-DD), título e grupos no padrão do "Keep a Changelog"
 # (Adicionado, Alterado, Corrigido, Removido).
 RELEASES = [
+    {
+        'versao': '1.44.1',
+        'data': '2026-12-18',
+        'titulo': 'Aprovação manual e permissões de reservas',
+        'grupos': [
+            ('Corrigido', [
+                'A reserva pendente por conflito de professor podia nunca ser '
+                'aprovada: a revalidação na aprovação recusava sempre que o '
+                'docente já tivesse reserva aprovada sobreposta (por exemplo, '
+                'vinda da importação do banco legado) — o fluxo prometia '
+                'análise do administrador, mas era um beco sem saída. Agora o '
+                'botão Aprovar avisa sobre a sobreposição e pede confirmação; '
+                'confirmada, o gestor aprova conscientemente. Sem a '
+                'confirmação (POST direto), a pendência permanece. Conflito '
+                'de sala segue bloqueado sempre.',
+                'No calendário, clicar em um card levava quem não tem a '
+                'permissão de ver todas as reservas a um erro 403. O card '
+                'agora só é clicável para quem pode abrir o detalhe (quem vê '
+                'todas as reservas, o criador ou o professor designado); para '
+                'os demais ele é informativo, sem clique.',
+                'Editar a própria reserva exigia a permissão de editar todas '
+                'as reservas: o botão Editar do detalhe não aparecia para o '
+                'dono (a rota já o permitia). Agora o dono vê o Editar — em '
+                'reservas aprovadas e pendentes — e quem edita de terceiros '
+                'segue precisando da permissão global.',
+                'A pendência própria não podia ser cancelada pela tela: o '
+                'botão Cancelar só existia em reservas aprovadas (a rota já '
+                'permitia cancelar pendentes). Agora o dono (com '
+                'reservation:cancel_own) ou quem tem cancel_all vê o Cancelar '
+                'também em pendentes, com aviso próprio — sem prometer '
+                'liberar sala que não estava ocupada.',
+                'Um POST de criação/edição de reserva sem os campos '
+                'disciplina ou professor (requisição malformada) derrubava a '
+                'página com erro 500; agora é tratado como ausente.',
+            ]),
+        ],
+    },
     {
         'versao': '1.44.0',
         'data': '2026-11-18',

@@ -50,7 +50,7 @@ _modulo_versao = importlib.util.module_from_spec(_spec_versao)
 _spec_versao.loader.exec_module(_modulo_versao)
 VERSAO = _modulo_versao.APP_VERSION
 
-DATA_CAPA = 'Novembro de 2026'
+DATA_CAPA = 'Dezembro de 2026'
 
 PAGINA_W, PAGINA_H = A4
 MARGEM = 56.0
@@ -677,14 +677,19 @@ BLOCOS = [
           'horário, quem reservou, quem aprovou e a data de registro. Os botões variam conforme '
           'a permissão e a situação:'),
     ('ul', [
-        '<b>Editar</b> — abre o mesmo formulário da criação, pré-preenchido. Ao salvar, as '
-        'regras são revalidadas; se passar a existir conflito de professor, a reserva volta a '
-        'Pendente;',
+        '<b>Editar</b> — abre o mesmo formulário da criação, pré-preenchido. Aparece para o '
+        'dono da reserva (aprovada ou pendente) e para quem tem a permissão de editar '
+        'qualquer reserva. Ao salvar, as regras são revalidadas; se passar a existir conflito '
+        'de professor, a reserva volta a Pendente;',
         '<b>Aprovar Reserva</b> — analisa uma reserva pendente (permissão de aprovação). O '
-        'sistema revalida a sala na aprovação: se outro pedido já ocupou o horário, a aprovação '
-        'é recusada e a reserva permanece pendente;',
+        'sistema revalida as regras na aprovação: se a sala passou a ter outra reserva aprovada '
+        'no horário, a aprovação é recusada e a reserva permanece pendente; se o professor já '
+        'está em reserva aprovada sobreposta (outra sala), o sistema avisa e pede confirmação — '
+        'confirmada, a reserva é aprovada mesmo com a sobreposição (decisão manual da gestão);',
         '<b>Cancelar Reserva</b> — libera a sala mantendo o registro no histórico (após '
-        'confirmação);',
+        'confirmação). Aparece para o dono e para quem tem a permissão global de cancelar, em '
+        'reservas aprovadas e pendentes; cancelar uma pendência apenas a tira da fila de '
+        'aprovação;',
         '<b>Excluir</b> — apaga permanentemente a reserva (permissão de exclusão global, após '
         'confirmação);',
         '<b>Repetir</b> — cria uma série de reservas a partir desta (seção 6.7);',
@@ -871,7 +876,9 @@ BLOCOS = [
         'permissão de exportar dados não vê o botão.',
     ]),
     ('p', 'Cada cartão mostra código da sala, horário, título, curso e professor, com a cor da '
-          'categoria da sala; ao clicar, o detalhe da reserva é aberto.'),
+          'categoria da sala. Quem pode ver todas as reservas (ou é o criador/professor da '
+          'reserva) clica no cartão para abrir o detalhe; para os demais usuários, o cartão é '
+          'apenas informativo — sem clique.'),
     ('p', 'O botão <b>Exportar PDF</b> gera o arquivo <b>aulas_INÍCIO_a_FIM.pdf</b> (ex.: '
           'aulas_2026-10-01_a_2026-10-31.pdf) na identidade visual dos relatórios: faixa de '
           'marca com a unidade e a hora de emissão, período e filtros aplicados sob o título, '
@@ -1433,6 +1440,10 @@ BLOCOS = [
           'Escolha outro horário ou outra sala.'],
          ['“Reserva criada como PENDENTE devido a conflito de professor.”', 'O professor já está '
           'alocado em outra sala no mesmo horário. A reserva aguarda análise do administrador.'],
+         ['“Não é possível aprovar sem confirmação: o docente já possui...”', 'Na aprovação, o '
+          'professor tem outra reserva aprovada sobreposta (outra sala). O detalhe da reserva '
+          'avisa sobre a sobreposição: clique em Aprovar Reserva e confirme para aprovar mesmo '
+          'assim — é uma decisão da gestão; sem a confirmação, a reserva permanece pendente.'],
          ['“Sua reserva será criada como PENDENTE...” (perfil Professor)', 'Reservas do papel '
           'Professor nascem Pendentes para aprovação da gestão, mesmo sem conflito '
           '(seção 6.2).'],
