@@ -123,13 +123,23 @@ def _nome_vinculo(campo, valor):
 def events():
     consulta = _consulta_filtrada()
     reservas = consulta['query'].all() if consulta['query'] else []
+    # A url abre o detalhe da reserva — rota que exige read_all ou vínculo
+    # (criador/professor designado). Sem o gate aqui, o card clicável levava
+    # quem não tem read_all a um 403. O calendário em si continua aberto a
+    # qualquer usuário logado (a grade de aulas é informação da unidade);
+    # sem url, o card vira informativo (não clicável, no template).
+    pode_ver_todas = current_user.has_permission('reservation:read_all')
     events = []
     for r in reservas:
         start_dt = datetime.combine(r.date, r.start_time)
         end_dt = datetime.combine(r.date, r.end_time)
+        url = None
+        if (pode_ver_todas or r.user_id == current_user.id
+                or r.teacher_id == current_user.id):
+            url = f"/reservations/{r.id}"
         events.append({
             'id': r.id, 'title': r.title, 'start': start_dt.isoformat(), 'end': end_dt.isoformat(),
-            'url': f"/reservations/{r.id}", 'classroom_code': r.classroom.code,
+            'url': url, 'classroom_code': r.classroom.code,
             'classroom_name': r.classroom.name, 'teacher': r.teacher.full_name if r.teacher else 'N/A',
             'course': r.course.name if r.course else 'N/A',
             'floor': r.classroom.floor or 'Outros', # NOVO

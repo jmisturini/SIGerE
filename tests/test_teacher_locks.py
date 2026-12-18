@@ -434,18 +434,16 @@ class TestSomenteAprovadas(TeacherLocksTestCase):
 
 class TestAprovacaoRevalidaDocente(TeacherLocksTestCase):
     """Aprovar revalida o docente dentro do lock: outra reserva do docente
-    que foi APROVADA na janela enquanto esta pendia (em outra sala) impede a
-    aprovação — sem isso, duas aprovações concorrentes materializavam a
-    sobreposição que o slot lock (sala) não enxergava. E, se a reserva foi
-    EDITADA enquanto a aprovação estava a caminho (docente/sala/data mudaram
-    entre o load e o lock), a aprovação ABORTA: aprovar com chave velha
-    materializaria sobreposição que a checagem do docente novo nunca viu."""
-    """Aprovar revalida o docente dentro do lock: outra reserva do docente
-    que foi APROVADA na janela enquanto esta pendia (em outra sala) impede a
-    aprovação — sem isso, duas aprovações concorrentes materializavam a
-    sobreposição que o slot lock (sala) não enxergava."""
+    que foi APROVADA na janela enquanto esta pendia (em outra sala) exige a
+    confirmação explícita enviada pelo botão Aprovar — sem ela a aprovação
+    recusa (duas aprovações concorrentes nunca materializam a sobreposição
+    em silêncio), com ela o gestor assumiu a sobreposição e aprova. E, se a
+    reserva foi EDITADA enquanto a aprovação estava a caminho
+    (docente/sala/data mudaram entre o load e o lock), a aprovação ABORTA:
+    aprovar com chave velha materializaria sobreposição que a checagem do
+    docente novo nunca viu."""
 
-    def test_aprovacao_recusa_docente_sobreposto_e_depois_passa(self):
+    def test_aprovacao_de_docente_sobreposto_exige_confirmacao_e_passa(self):
         dia = self.dia
         _, id_a = self._criar(dia, self.room1_id)   # nasce aprovada
         _, id_b = self._criar(dia, self.room2_id)   # nasce PENDENTE: docente
@@ -453,15 +451,35 @@ class TestAprovacaoRevalidaDocente(TeacherLocksTestCase):
             self.assertEqual(db.session.get(Reservation, id_a).status, 'approved')
             self.assertEqual(db.session.get(Reservation, id_b).status, 'pending')
 
-        # Aprovar B: o docente tem A aprovada na mesma janela (outra sala) —
-        # recusa e a pendência permanece.
+        # Aprovar B sem a confirmação: o docente tem A aprovada na mesma
+        # janela (outra sala) — recusa e a pendência permanece.
         resposta = self.client.post(f'/reservations/{id_b}/approve',
                                     follow_redirects=True)
-        self.assertIn('docente', resposta.get_data(as_text=True))
+        self.assertIn('sem confirmação', resposta.get_data(as_text=True))
         with self.app.app_context():
             self.assertEqual(db.session.get(Reservation, id_b).status, 'pending')
 
-        # Cancelada a aprovada, a aprovação passa (o gestor criou A: é dono).
+        # Com a confirmação (flag do confirm() do botão Aprovar), o gestor
+        # assume a sobreposição e a aprovação passa.
+        self.client.post(f'/reservations/{id_b}/approve',
+                         data={'confirmar_conflito_docente': '1'},
+                         follow_redirects=True)
+        with self.app.app_context():
+            self.assertEqual(db.session.get(Reservation, id_b).status, 'approved')
+
+    def test_aprovacao_passa_sem_confirmacao_quando_conflito_cessa(self):
+        # A aprovada foi cancelada antes do retry: sem conflito atual, o
+        # approve dispensa a flag — o gate avalia o estado do momento sob o
+        # lock (o gestor criou A: é dono do cancelamento).
+        dia = self.dia
+        _, id_a = self._criar(dia, self.room1_id)   # nasce aprovada
+        _, id_b = self._criar(dia, self.room2_id)   # nasce PENDENTE: docente
+        resposta = self.client.post(f'/reservations/{id_b}/approve',
+                                    follow_redirects=True)
+        self.assertIn('sem confirmação', resposta.get_data(as_text=True))
+        with self.app.app_context():
+            self.assertEqual(db.session.get(Reservation, id_b).status, 'pending')
+
         self.client.post(f'/reservations/{id_a}/cancel', follow_redirects=True)
         self.client.post(f'/reservations/{id_b}/approve', follow_redirects=True)
         with self.app.app_context():
