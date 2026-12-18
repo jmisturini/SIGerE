@@ -11,7 +11,7 @@ própria sem edit_all.
 import os
 import tempfile
 import unittest
-from datetime import date, datetime, time, timedelta
+from datetime import date, time, timedelta
 
 from app import create_app
 from app.config import Config
